@@ -27,7 +27,7 @@ jobs:
       - name: Apply the MY FOOTBALL JOURNEY Story Edition files
         shell: pwsh
         run: |
-          $archive = Join-Path $env:GITHUB_WORKSPACE 'My_Football_Journey_GameplayFootball_Story_Edition.zip'
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'My_Football_Journey_GameplayFootball_Story_Edition (1).zip'
           if (-not (Test-Path $archive)) { throw "Missing source archive: $archive" }
           $extract = Join-Path $env:RUNNER_TEMP 'story-edition-source'
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
