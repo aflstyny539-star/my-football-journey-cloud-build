@@ -4,12 +4,31 @@ project(GameplayFootball LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Dependencies supplied by vcpkg on the hosted Windows runner.
 find_package(OpenGL REQUIRED)
 find_package(SDL2 CONFIG REQUIRED)
 find_package(SDL2_image CONFIG REQUIRED)
 find_package(SDL2_ttf CONFIG REQUIRED)
-find_package(sdl2-gfx CONFIG REQUIRED)
+
+# vcpkg's SDL2_gfx port normally exports SDL2::SDL2_gfx. Some vcpkg
+# revisions/runners do not expose the package config to find_package(),
+# so fall back to locating the installed header and library directly.
+find_package(sdl2-gfx CONFIG QUIET)
+if(NOT TARGET SDL2::SDL2_gfx)
+    find_path(SDL2_GFX_INCLUDE_DIR
+        NAMES SDL2/SDL2_gfxPrimitives.h
+        REQUIRED
+    )
+    find_library(SDL2_GFX_LIBRARY
+        NAMES SDL2_gfx SDL2_gfx-static
+        REQUIRED
+    )
+    add_library(SDL2::SDL2_gfx UNKNOWN IMPORTED)
+    set_target_properties(SDL2::SDL2_gfx PROPERTIES
+        IMPORTED_LOCATION "${SDL2_GFX_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${SDL2_GFX_INCLUDE_DIR}"
+    )
+endif()
+
 find_package(Boost REQUIRED COMPONENTS system thread filesystem)
 find_package(OpenAL REQUIRED)
 
@@ -51,7 +70,6 @@ set(OWN_LIBRARIES
     $<TARGET_OBJECTS:utilslib>
     $<TARGET_OBJECTS:gui2lib>)
 
-# The Windows branch vendors SQLite in src/libs/sqlite3/sqlite3.c.
 add_library(blunted2 ${BLUNTED_CORE_SOURCES} ${LIBS_SOURCES}
     ${BLUNTED_CORE_HEADERS} ${ALL_LIBS_HEADERS} ${OWN_LIBRARIES})
 add_library(leaguelib ${LEAGUE_SOURCES} ${LEAGUE_HEADERS})
@@ -82,10 +100,6 @@ elseif(TARGET SDL2_ttf::SDL2_ttf-static)
     set(GPF_SDL2_TTF_TARGET SDL2_ttf::SDL2_ttf-static)
 else()
     message(FATAL_ERROR "vcpkg did not export an SDL2_ttf target")
-endif()
-
-if(NOT TARGET SDL2::SDL2_gfx)
-    message(FATAL_ERROR "vcpkg did not export SDL2::SDL2_gfx")
 endif()
 
 add_executable(gameplayfootball WIN32 ${CORE_SOURCES} ${CORE_HEADERS})
