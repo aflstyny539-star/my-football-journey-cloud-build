@@ -5,12 +5,16 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   build-windows:
     name: Build portable Windows game
     runs-on: windows-2022
     timeout-minutes: 180
+    env:
+      # Keep compiled vcpkg packages between workflow runs.
+      VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
 
     steps:
       - name: Get cloud build-kit files
@@ -27,14 +31,23 @@ jobs:
       - name: Apply the MY FOOTBALL JOURNEY Story Edition files
         shell: pwsh
         run: |
-          $archive = Join-Path $env:GITHUB_WORKSPACE 'My_Football_Journey_GameplayFootball_Story_Edition (1).zip'
-          if (-not (Test-Path $archive)) { throw "Missing source archive: $archive" }
+          $archives = @(Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -Filter 'My_Football_Journey_GameplayFootball_Story_Edition*.zip' -File -Recurse)
+          if ($archives.Count -eq 0) {
+            Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -Filter '*.zip' -File -Recurse | ForEach-Object { Write-Host ("Found ZIP: " + $_.FullName) }
+            throw 'Could not find the Story Edition source ZIP.'
+          }
+          if ($archives.Count -gt 1) {
+            Write-Host 'Found multiple Story Edition ZIPs; using the newest one:'
+            $archives | Sort-Object LastWriteTime -Descending | ForEach-Object { Write-Host $_.FullName }
+          }
+          $archive = ($archives | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+          Write-Host "Using source archive: $archive"
+
           $extract = Join-Path $env:RUNNER_TEMP 'story-edition-source'
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
           $story = Join-Path $extract 'GameplayFootball-0.2'
           if (-not (Test-Path (Join-Path $story 'src/menu/ziadjourney.cpp'))) { throw 'Story Edition source files were not found in the archive.' }
 
-          # Keep the official Windows branch's platform and build files; use the supplied game data.
           if (Test-Path (Join-Path $story 'data')) {
             $dataDestination = Join-Path $env:GAME_ROOT 'data'
             if (Test-Path $dataDestination) { Remove-Item $dataDestination -Recurse -Force }
@@ -62,7 +75,6 @@ jobs:
             Copy-Item $sourceFile $destinationFile -Force
           }
 
-          # Register the two new campaign files in the Windows branch's own source list.
           $sourcesFile = Join-Path $env:GAME_ROOT 'sources.cmake'
           $sourcesText = Get-Content -LiteralPath $sourcesFile -Raw
           if (-not $sourcesText.Contains('src/menu/ziadjourney.hpp')) {
@@ -74,7 +86,6 @@ jobs:
             $sourcesText = $sourcesText.Replace('src/menu/mainmenu.cpp', "src/menu/mainmenu.cpp`r`n   src/menu/ziadjourney.cpp")
           }
           Set-Content -LiteralPath $sourcesFile -Value $sourcesText -Encoding utf8
-
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'CMakeLists.windows.txt') (Join-Path $env:GAME_ROOT 'CMakeLists.txt') -Force
 
       - name: Bootstrap vcpkg on the cloud runner
@@ -87,10 +98,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed.' }
           "VCPKG_ROOT=$vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Install C++ dependencies on the cloud runner
+      - name: Install only the required C++ dependencies
         shell: pwsh
         run: |
-          & (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') install --triplet x86-windows boost sdl2 'sdl2-image[libjpeg-turbo]' sdl2-ttf sdl2-gfx openal-soft
+          # Do not install the Boost meta-port: it pulls in the entire Boost collection.
+          & (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') install --triplet x86-windows boost-filesystem boost-system boost-thread sdl2 'sdl2-image[libjpeg-turbo]' sdl2-ttf sdl2-gfx openal-soft
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg dependency installation failed.' }
 
       - name: Configure Windows x86 build
@@ -115,15 +127,11 @@ jobs:
           $exe = Join-Path $env:GAME_ROOT 'build/Release/gameplayfootball.exe'
           if (-not (Test-Path $exe)) { throw "Build finished without the expected executable: $exe" }
           Copy-Item $exe $dist -Force
-
-          # The original game expects the contents of data/ beside the executable.
           Copy-Item (Join-Path $env:GAME_ROOT 'data/*') $dist -Recurse -Force
           $runtimeBin = Join-Path $env:VCPKG_ROOT 'installed/x86-windows/bin'
           if (Test-Path $runtimeBin) {
             Get-ChildItem $runtimeBin -Filter '*.dll' -File | Copy-Item -Destination $dist -Force
           }
-
-          # Include the MSVC x86 runtime DLLs so players do not need Visual Studio installed.
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           if (Test-Path $vswhere) {
             $vsPath = & $vswhere -latest -products '*' -property installationPath
@@ -134,10 +142,8 @@ jobs:
                 ForEach-Object { Get-ChildItem $_.FullName -Filter '*.dll' -File | Copy-Item -Destination $dist -Force }
             }
           }
-
           @'
           MY FOOTBALL JOURNEY - portable Windows build
-
           Run gameplayfootball.exe from this folder.
           Keep the data files and DLL files next to the EXE.
           This is a cloud-built test package. The build must still be tested on the target PC.
