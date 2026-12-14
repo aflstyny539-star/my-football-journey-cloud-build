@@ -1,0 +1,105 @@
+cmake_minimum_required(VERSION 3.21)
+project(GameplayFootball LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Dependencies supplied by vcpkg on the hosted Windows runner.
+find_package(OpenGL REQUIRED)
+find_package(SDL2 CONFIG REQUIRED)
+find_package(SDL2_image CONFIG REQUIRED)
+find_package(SDL2_ttf CONFIG REQUIRED)
+find_package(sdl2-gfx CONFIG REQUIRED)
+find_package(Boost REQUIRED COMPONENTS system thread filesystem)
+find_package(OpenAL REQUIRED)
+
+include_directories(${PROJECT_SOURCE_DIR}/src)
+include(sources.cmake)
+
+add_library(baselib OBJECT ${BASE_SOURCES} ${BASE_HEADERS}
+    ${BASE_GEOMETRY_HEADERS} ${BASE_MATH_HEADERS})
+add_library(systemscommonlib OBJECT ${SYSTEMS_COMMON_SOURCES}
+    ${SYSTEMS_COMMON_HEADERS})
+add_library(systemsgraphicslib OBJECT ${SYSTEMS_GRAPHICS_SOURCES}
+    ${SYSTEMS_GRAPHICS_HEADERS} ${SYSTEMS_GRAPHICS_OBJECTS_HEADERS}
+    ${SYSTEMS_GRAPHICS_RESOURCES_HEADERS} ${SYSTEMS_GRAPHICS_RENDERING_HEADERS})
+add_library(systemsaudiolib OBJECT ${SYSTEMS_AUDIO_SOURCES}
+    ${SYSTEMS_AUDIO_HEADERS} ${SYSTEMS_AUDIO_OBJECTS_HEADERS}
+    ${SYSTEMS_AUDIO_RESOURCES_HEADERS} ${SYSTEMS_AUDIO_RENDERING_HEADERS})
+add_library(loaderslib OBJECT ${LOADERS_SOURCES} ${LOADERS_HEADERS})
+add_library(typeslib OBJECT ${TYPES_SOURCES} ${TYPES_HEADERS})
+add_library(frameworklib OBJECT ${FRAMEWORK_SOURCES} ${FRAMEWORK_HEADERS})
+add_library(scenelib OBJECT ${SCENE_SOURCES} ${SCENE_HEADERS}
+    ${SCENE2D_HEADERS} ${SCENE3D_HEADERS} ${SCENE_OBJECTS_HEADERS}
+    ${SCENE_RESOURCES_HEADERS})
+add_library(managerslib OBJECT ${MANAGERS_SOURCES} ${MANAGERS_HEADERS})
+add_library(utilslib OBJECT ${UTILS_SOURCES} ${UTILS_HEADERS}
+    ${UTILS_EXT_HEADERS})
+add_library(gui2lib OBJECT ${UTILS_GUI2_SOURCES} ${UTILS_GUI2_HEADERS}
+    ${UTILS_GUI2_WIDGETS_HEADERS})
+
+set(OWN_LIBRARIES
+    $<TARGET_OBJECTS:baselib>
+    $<TARGET_OBJECTS:systemscommonlib>
+    $<TARGET_OBJECTS:systemsgraphicslib>
+    $<TARGET_OBJECTS:systemsaudiolib>
+    $<TARGET_OBJECTS:loaderslib>
+    $<TARGET_OBJECTS:typeslib>
+    $<TARGET_OBJECTS:frameworklib>
+    $<TARGET_OBJECTS:scenelib>
+    $<TARGET_OBJECTS:managerslib>
+    $<TARGET_OBJECTS:utilslib>
+    $<TARGET_OBJECTS:gui2lib>)
+
+# The Windows branch vendors SQLite in src/libs/sqlite3/sqlite3.c.
+add_library(blunted2 ${BLUNTED_CORE_SOURCES} ${LIBS_SOURCES}
+    ${BLUNTED_CORE_HEADERS} ${ALL_LIBS_HEADERS} ${OWN_LIBRARIES})
+add_library(leaguelib ${LEAGUE_SOURCES} ${LEAGUE_HEADERS})
+add_library(gamelib ${GAME_SOURCES} ${GAME_HEADERS})
+add_library(hidlib ${HID_SOURCES} ${HID_HEADERS})
+add_library(menulib ${MENU_SOURCES} ${MENU_HEADERS})
+add_library(datalib ${DATA_SOURCES} ${DATA_HEADERS})
+
+if(TARGET SDL2::SDL2)
+    set(GPF_SDL2_TARGET SDL2::SDL2)
+elseif(TARGET SDL2::SDL2-static)
+    set(GPF_SDL2_TARGET SDL2::SDL2-static)
+else()
+    message(FATAL_ERROR "vcpkg did not export an SDL2 target")
+endif()
+
+if(TARGET SDL2_image::SDL2_image)
+    set(GPF_SDL2_IMAGE_TARGET SDL2_image::SDL2_image)
+elseif(TARGET SDL2_image::SDL2_image-static)
+    set(GPF_SDL2_IMAGE_TARGET SDL2_image::SDL2_image-static)
+else()
+    message(FATAL_ERROR "vcpkg did not export an SDL2_image target")
+endif()
+
+if(TARGET SDL2_ttf::SDL2_ttf)
+    set(GPF_SDL2_TTF_TARGET SDL2_ttf::SDL2_ttf)
+elseif(TARGET SDL2_ttf::SDL2_ttf-static)
+    set(GPF_SDL2_TTF_TARGET SDL2_ttf::SDL2_ttf-static)
+else()
+    message(FATAL_ERROR "vcpkg did not export an SDL2_ttf target")
+endif()
+
+if(NOT TARGET SDL2::SDL2_gfx)
+    message(FATAL_ERROR "vcpkg did not export SDL2::SDL2_gfx")
+endif()
+
+add_executable(gameplayfootball WIN32 ${CORE_SOURCES} ${CORE_HEADERS})
+target_link_libraries(gameplayfootball PRIVATE
+    gamelib hidlib menulib datalib leaguelib blunted2
+    Boost::filesystem Boost::system Boost::thread
+    ${GPF_SDL2_TARGET}
+    $<TARGET_NAME_IF_EXISTS:SDL2::SDL2main>
+    ${GPF_SDL2_IMAGE_TARGET}
+    ${GPF_SDL2_TTF_TARGET}
+    SDL2::SDL2_gfx
+    OpenAL::OpenAL
+    OpenGL::GL)
+
+if(MSVC)
+    target_compile_definitions(gameplayfootball PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
